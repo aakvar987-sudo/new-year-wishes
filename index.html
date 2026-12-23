@@ -1,0 +1,1472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Kaash’s Wishing Tree — Golden Dawn Edition</title>
+<meta name="description" content="Plant a wishing tree, share it, and collect little wishes for the new year. A quiet golden-hour ritual by Kaash Varshney." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🌳%3C/text%3E%3C/svg%3E" />
+
+<!-- ============================================================
+  KAASH'S WISHING TREE — GOLDEN DAWN EDITION v4.0 (single file)
+  A new point of view: warm sunrise paper world instead of icy night.
+
+  ERRORS FROM v3 FIXED HERE
+  · All corrupted tokens repaired ("url.sear ch", "& &", "= >", stray
+    spaces inside every getElementById / collection / doc / class name).
+  · Firebase SDK pinned to a real release (10.14.1 — "13.5.1" never existed).
+  · Firebase loads via dynamic import + timeout, so a blocked CDN can no
+    longer kill the page — the app falls back to on-device keepsake mode.
+  · Unclosed CSS comment repaired; reduced-motion block works.
+  · Countdown celebrates Jan 1 for 48h, then rolls to the next year.
+  · Every DOM lookup is null-guarded; one missing node cannot crash init.
+  · Privacy fixed: visitors' tooltips never reveal other people's wish text.
+
+  HOW YOUR DATA IS STORED (short answer — full guide is in the page footer:
+  "How your wishes are stored")
+  1) YOUR FIREBASE PROJECT (you can read everything, any device):
+     Firestore → trees/{treeId}            { name, ownerUid, createdAt }
+     Firestore → trees/{treeId}/messages/* { from, gift, text, senderUid, createdAt }
+     Open console.firebase.google.com → new-year-wishes-c85b6 → Firestore → Data.
+  2) YOUR DEVICE (owner): Firebase anonymous sign-in persists in this
+     browser (IndexedDB). That UID is the ownership key; localStorage
+     "nyw_current" remembers your tree link. Clearing site data loses access.
+  3) VISITOR DEVICES: only an anonymous session; their name + message are
+     written to YOUR cloud, not kept on their device.
+  4) OFFLINE FALLBACK: if Firebase is unreachable, trees + wishes are kept
+     as JSON in localStorage "nyw_local_trees" on that device only.
+  Setup: enable Anonymous auth → create Firestore → publish the rules
+  (copyable inside the in-page guide). Serve over http(s), never file://.
+============================================================ -->
+
+<style>
+/* ---------- FONTS (Fontsource CDN) ---------- */
+@font-face{font-family:'Fraunces';font-style:normal;font-weight:400;font-display:swap;src:url('https://cdn.jsdelivr.net/fontsource/fonts/fraunces@latest/latin-400-normal.woff2') format('woff2')}
+@font-face{font-family:'Fraunces';font-style:normal;font-weight:600;font-display:swap;src:url('https://cdn.jsdelivr.net/fontsource/fonts/fraunces@latest/latin-600-normal.woff2') format('woff2')}
+@font-face{font-family:'Fraunces';font-style:italic;font-weight:400;font-display:swap;src:url('https://cdn.jsdelivr.net/fontsource/fonts/fraunces@latest/latin-400-italic.woff2') format('woff2')}
+@font-face{font-family:'Karla';font-style:normal;font-weight:400;font-display:swap;src:url('https://cdn.jsdelivr.net/fontsource/fonts/karla@latest/latin-400-normal.woff2') format('woff2')}
+@font-face{font-family:'Karla';font-style:normal;font-weight:500;font-display:swap;src:url('https://cdn.jsdelivr.net/fontsource/fonts/karla@latest/latin-500-normal.woff2') format('woff2')}
+@font-face{font-family:'Karla';font-style:normal;font-weight:700;font-display:swap;src:url('https://cdn.jsdelivr.net/fontsource/fonts/karla@latest/latin-700-normal.woff2') format('woff2')}
+
+/* ---------- GOLDEN DAWN PALETTE ---------- */
+:root{
+  --paper:#faf5ec; --paper-2:#f4ecdd; --card:#fffdf7;
+  --ink:#33291f; --ink-soft:#6f6353; --line:#e6dac4;
+  --terra:#c25e3a; --terra-deep:#a34a2c;
+  --gold:#d99a3d; --blush:#e5a3a3;
+  --sage:#7d8f62; --sage-deep:#5f724a;
+  --ok:#5f724a; --warn:#c08a2d; --danger:#b0432f; --info:#7a93ac;
+  --shadow:0 18px 50px rgba(96,64,32,.14);
+  --nav-h:64px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scrollbar-color:rgba(194,94,58,.55) var(--paper-2);scrollbar-width:thin}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:var(--paper-2)}
+::-webkit-scrollbar-thumb{background:rgba(194,94,58,.45);border-radius:8px;border:2px solid var(--paper-2)}
+::-webkit-scrollbar-thumb:hover{background:rgba(194,94,58,.75)}
+html,body{margin:0;padding:0}
+body{
+  min-height:100vh;color:var(--ink);background:var(--paper);
+  font-family:'Karla',system-ui,sans-serif;font-size:15px;line-height:1.6;
+  overflow-x:hidden;padding-top:var(--nav-h);
+}
+::selection{background:rgba(217,154,61,.35)}
+
+/* ---------- SKY / ATMOSPHERE ---------- */
+.sky{position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:linear-gradient(180deg,#fdf6e9 0%,#fae9cf 42%,#f5d6bb 76%,#efc5ad 100%);
+  transition:background 2s ease}
+.sun-haze{position:fixed;z-index:0;pointer-events:none;top:-12vh;left:50%;transform:translateX(-50%);
+  width:min(90vw,900px);height:min(90vw,900px);border-radius:50%;
+  background:radial-gradient(circle,rgba(249,205,146,.65) 0%,rgba(244,180,140,.28) 42%,transparent 68%);
+  filter:blur(10px);animation:hazeBreathe 12s ease-in-out infinite}
+@keyframes hazeBreathe{0%,100%{opacity:.8;transform:translateX(-50%) scale(1)}50%{opacity:1;transform:translateX(-50%) scale(1.05)}}
+.grain{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.05;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E")}
+#motes,#fx{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#motes{z-index:2}#fx{z-index:60}
+.mote{position:absolute;bottom:-4vh;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,rgba(255,240,214,.95),rgba(217,154,61,.55) 60%,transparent 75%);
+  animation:rise linear infinite;will-change:transform}
+@keyframes rise{
+  0%{transform:translateY(0) translateX(0);opacity:0}
+  12%{opacity:var(--mo,.6)} 85%{opacity:var(--mo,.6)}
+  100%{transform:translateY(-112vh) translateX(var(--drift,30px));opacity:0}}
+.confetto{position:absolute;top:-4vh;border-radius:2px;animation:confFall linear forwards;will-change:transform}
+@keyframes confFall{
+  0%{transform:translateY(0) translateX(0) rotate(0);opacity:1}
+  100%{transform:translateY(112vh) translateX(var(--drift,40px)) rotate(var(--spin,540deg));opacity:.9}}
+.burst-bit{position:absolute;border-radius:2px;animation:burst .95s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes burst{
+  0%{transform:translate(0,0) rotate(0) scale(1);opacity:1}
+  100%{transform:translate(var(--dx,0),var(--dy,-60px)) rotate(var(--spin,240deg)) scale(.5);opacity:0}}
+
+/* ---------- NAV ---------- */
+nav{position:fixed;top:0;left:0;right:0;height:var(--nav-h);z-index:50;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:0 clamp(14px,4vw,36px);
+  background:rgba(250,245,236,.78);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-family:'Fraunces',serif;font-weight:600;font-size:17px;color:var(--ink);text-decoration:none;white-space:nowrap}
+.brand .mark{color:var(--terra);font-size:19px;animation:markSpin 14s linear infinite;display:inline-block}
+@keyframes markSpin{to{transform:rotate(360deg)}}
+.nav-right{display:flex;align-items:center;gap:10px}
+.badge{display:flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);
+  border-radius:999px;padding:7px 12px;font-size:11px;font-weight:700;letter-spacing:.06em;
+  color:var(--ink-soft);cursor:pointer;font-family:inherit;transition:border-color .25s,transform .25s}
+.badge:hover{border-color:var(--gold);transform:translateY(-1px)}
+.badge .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);flex:0 0 auto}
+.badge.cloud .dot{background:var(--ok);box-shadow:0 0 8px rgba(95,114,74,.6)}
+.badge.local .dot{background:var(--warn);box-shadow:0 0 8px rgba(192,138,45,.6)}
+.badge.connecting .dot{animation:dotPulse 1s ease-in-out infinite}
+@keyframes dotPulse{0%,100%{opacity:.4}50%{opacity:1}}
+.vol{width:74px;height:4px;-webkit-appearance:none;appearance:none;border:none;padding:0;
+  border-radius:2px;background:rgba(194,94,58,.22);outline:none;cursor:pointer}
+.vol::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:13px;height:13px;border-radius:50%;
+  background:var(--terra);border:2px solid var(--card);box-shadow:0 1px 5px rgba(96,64,32,.4);cursor:pointer}
+.vol::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:var(--terra);border:2px solid var(--card);cursor:pointer}
+.icon-btn{position:relative;overflow:hidden;display:flex;align-items:center;gap:8px;height:40px;
+  border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;
+  padding:0 14px;font-family:inherit;font-weight:700;font-size:12px;letter-spacing:.04em;cursor:pointer;
+  transition:transform .25s,border-color .25s,box-shadow .25s}
+.icon-btn:hover{transform:translateY(-1px);border-color:var(--terra);box-shadow:0 6px 18px rgba(194,94,58,.18)}
+.icon-btn svg{width:17px;height:17px;flex:0 0 auto}
+.icon-btn .off{display:none}
+.icon-btn.muted .on{display:none}
+.icon-btn.muted .off{display:block}
+.icon-btn.muted{color:var(--ink-soft)}
+.icon-btn.playing{border-color:var(--gold);box-shadow:0 0 0 3px rgba(217,154,61,.15)}
+
+/* ---------- LAYOUT ---------- */
+.wrap{width:min(1100px,92%);margin:0 auto;position:relative;z-index:3}
+section{scroll-margin-top:calc(var(--nav-h) + 20px)}
+
+/* ---------- HERO ---------- */
+.hero{text-align:center;padding:clamp(44px,7vh,84px) 0 26px}
+.eyebrow{font-size:11px;letter-spacing:.34em;text-transform:uppercase;color:var(--terra);font-weight:700}
+h1{font-family:'Fraunces',serif;font-weight:600;font-size:clamp(2.5rem,6.4vw,4.6rem);
+  line-height:1.06;margin:18px auto 16px;max-width:15em;color:var(--ink)}
+h1 em{font-style:italic;font-weight:400;color:var(--terra-deep)}
+.sub{max-width:560px;margin:0 auto;color:var(--ink-soft);font-size:15.5px}
+.sub strong{color:var(--ink)}
+.stage-in{opacity:0;transform:translateY(16px);animation:stageIn .9s cubic-bezier(.2,.7,.2,1) forwards}
+@keyframes stageIn{to{opacity:1;transform:none}}
+.d1{animation-delay:.05s}.d2{animation-delay:.16s}.d3{animation-delay:.28s}.d4{animation-delay:.4s}.d5{animation-delay:.52s}
+
+/* countdown */
+.countdown{display:flex;justify-content:center;align-items:baseline;gap:clamp(12px,3vw,26px);margin:30px 0 6px;flex-wrap:wrap}
+.time{text-align:center;min-width:64px}
+.time b{display:block;font-family:'Fraunces',serif;font-weight:600;font-size:clamp(1.7rem,4vw,2.4rem);
+  color:var(--ink);font-variant-numeric:tabular-nums;transition:color .6s,text-shadow .6s}
+.time span{font-size:9.5px;letter-spacing:.24em;color:var(--ink-soft);text-transform:uppercase}
+.tsep{color:var(--gold);font-family:'Fraunces',serif;font-size:1.4rem;transform:translateY(-6px)}
+.count-note{font-size:11.5px;color:var(--ink-soft);letter-spacing:.12em;text-transform:uppercase;margin-top:2px}
+
+/* ---------- BUTTONS ---------- */
+.actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:24px}
+.btn{position:relative;overflow:hidden;border-radius:999px;padding:14px 26px;font-family:inherit;
+  font-weight:700;font-size:13.5px;letter-spacing:.03em;cursor:pointer;border:1px solid transparent;
+  transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s,background .3s,border-color .3s}
+.btn.primary{background:linear-gradient(135deg,var(--terra) 0%,var(--terra-deep) 100%);color:#fff;
+  box-shadow:0 8px 24px rgba(163,74,44,.32)}
+.btn.primary:hover{transform:translateY(-2px);box-shadow:0 12px 32px rgba(163,74,44,.42)}
+.btn.ghost{background:var(--card);color:var(--ink);border-color:var(--line)}
+.btn.ghost:hover{transform:translateY(-2px);border-color:var(--terra);box-shadow:0 8px 22px rgba(96,64,32,.14)}
+.btn:active{transform:translateY(0) scale(.98)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none!important;box-shadow:none!important}
+.btn.full{width:100%;padding:15px}
+.btn .shine{position:absolute;top:0;left:-110%;width:100%;height:100%;pointer-events:none;
+  background:linear-gradient(115deg,transparent,rgba(255,255,255,.4),transparent);transition:left .7s ease}
+.btn:hover .shine{left:110%}
+.ripple{position:absolute;border-radius:50%;background:rgba(255,255,255,.55);transform:scale(0);
+  animation:rip .65s ease-out forwards;pointer-events:none}
+.btn.ghost .ripple,.icon-btn .ripple{background:rgba(194,94,58,.25)}
+@keyframes rip{to{transform:scale(4);opacity:0}}
+.linkish{background:none;border:none;padding:0;font-family:inherit;font-size:12.5px;font-weight:700;
+  color:var(--terra-deep);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.linkish:hover{color:var(--terra)}
+
+/* ---------- STAGE GRID ---------- */
+.stage-grid{display:grid;grid-template-columns:1.02fr .98fr;gap:clamp(20px,3.5vw,44px);
+  align-items:start;margin:34px 0 30px}
+.tree-side{position:sticky;top:calc(var(--nav-h) + 22px);text-align:center;padding:10px 0 20px}
+.stage-eyebrow{font-size:10.5px;letter-spacing:.3em;text-transform:uppercase;color:var(--ink-soft)}
+.owner-name{font-family:'Fraunces',serif;font-weight:600;font-size:clamp(1.5rem,3vw,2rem);
+  color:var(--ink);margin:8px 0 4px}
+.owner-name em{color:var(--terra-deep);font-style:italic;font-weight:400}
+.tree-hint{font-size:13px;color:var(--ink-soft);min-height:20px}
+.count-pill{display:inline-flex;align-items:center;gap:7px;margin-top:10px;padding:6px 14px;
+  border-radius:999px;border:1px solid var(--line);background:var(--card);
+  font-size:12px;font-weight:700;color:var(--sage-deep)}
+.count-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sage);
+  box-shadow:0 0 8px rgba(125,143,98,.7)}
+.tree-svg{width:clamp(250px,30vw,340px);height:auto;overflow:visible;margin-top:6px;
+  filter:drop-shadow(0 16px 30px rgba(163,110,60,.22));
+  animation:sway 7s ease-in-out infinite;transform-origin:50% 96%}
+@keyframes sway{0%,100%{transform:rotate(-.7deg)}50%{transform:rotate(.7deg)}}
+.sun-disc{animation:sunPulse 9s ease-in-out infinite;transform-origin:170px 150px}
+@keyframes sunPulse{0%,100%{opacity:.85;transform:scale(1)}50%{opacity:1;transform:scale(1.04)}}
+.star-top{animation:starPulse 3s ease-in-out infinite;transform-origin:170px 53px;transform-box:view-box}
+@keyframes starPulse{0%,100%{opacity:.8;transform:scale(1) rotate(0)}50%{opacity:1;transform:scale(1.18) rotate(8deg)}}
+.blossom{animation:blossomTwinkle 3.2s ease-in-out infinite}
+@keyframes blossomTwinkle{0%,100%{opacity:.45}50%{opacity:1}}
+.wish-tag{cursor:pointer;transform-box:view-box;
+  animation:tagPop .55s cubic-bezier(.2,1.5,.4,1) backwards,tagSwing 3.8s ease-in-out infinite}
+.wish-tag.ambient{pointer-events:none;opacity:.55}
+@keyframes tagPop{from{transform:scale(0);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes tagSwing{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+.wish-tag:hover{filter:brightness(1.06) drop-shadow(0 3px 8px rgba(163,74,44,.45))}
+.wish-tag:focus-visible{outline:none;filter:drop-shadow(0 0 6px rgba(194,94,58,.8))}
+.gift-pile{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;max-width:300px;margin:2px auto 0;min-height:26px}
+.gift-pile span{font-size:21px;filter:drop-shadow(0 3px 6px rgba(96,64,32,.3));
+  animation:giftDrop .5s cubic-bezier(.2,1.6,.4,1) backwards,giftBob 3.2s ease-in-out infinite}
+@keyframes giftDrop{from{transform:translateY(-34px) scale(.4);opacity:0}to{transform:none;opacity:1}}
+@keyframes giftBob{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-5px) rotate(3deg)}}
+
+/* tooltip */
+.tip{position:fixed;z-index:80;pointer-events:none;max-width:240px;
+  background:var(--ink);color:var(--paper);border-radius:12px;padding:10px 13px;
+  font-size:12.5px;line-height:1.5;box-shadow:0 12px 30px rgba(51,41,31,.35);
+  opacity:0;transform:translateY(4px);transition:opacity .18s,transform .18s}
+.tip.show{opacity:1;transform:none}
+.tip b{display:block;color:var(--gold);margin-bottom:2px;font-size:13px}
+
+/* ---------- CARDS / FORMS ---------- */
+.panel-side{display:flex;flex-direction:column;gap:18px}
+.card{background:rgba(255,253,247,.86);border:1px solid var(--line);border-radius:20px;
+  padding:24px;box-shadow:var(--shadow);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.card h2{font-family:'Fraunces',serif;font-weight:600;font-size:1.35rem;margin:0 0 4px;color:var(--ink);
+  display:flex;align-items:center;justify-content:space-between;gap:10px}
+.card .kicker{font-size:10.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--terra);font-weight:700;margin-bottom:6px}
+.card .lede{font-size:13px;color:var(--ink-soft);margin:0 0 14px}
+.field{margin:13px 0}
+.field label{display:block;font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--ink-soft);font-weight:700;margin-bottom:7px}
+input[type=text],textarea{width:100%;border:1px solid var(--line);border-radius:12px;background:#fff;
+  color:var(--ink);padding:12px 14px;font-size:14px;font-family:inherit;outline:none;
+  transition:border-color .25s,box-shadow .25s}
+textarea{resize:vertical;min-height:96px}
+input:focus,textarea:focus{border-color:var(--terra);box-shadow:0 0 0 3px rgba(194,94,58,.14)}
+input::placeholder,textarea::placeholder{color:#b3a794}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:12px;padding:9px 4px 7px;
+  display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;font-family:inherit;
+  transition:transform .2s,border-color .2s,background .2s,box-shadow .2s}
+.chip .ce{font-size:19px;line-height:1}
+.chip .cl{font-size:9.5px;font-weight:700;letter-spacing:.04em;color:var(--ink-soft)}
+.chip:hover{transform:translateY(-2px);border-color:var(--gold)}
+.chip[aria-pressed=true]{border-color:var(--terra);background:rgba(194,94,58,.08);
+  box-shadow:0 4px 14px rgba(194,94,58,.18)}
+.chip[aria-pressed=true] .cl{color:var(--terra-deep)}
+.char-row{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+.char-count{font-size:11px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+.char-count.near{color:var(--warn);font-weight:700}
+.status{min-height:17px;font-size:12.5px;color:var(--sage-deep);margin-top:9px;word-break:break-word}
+.status.err{color:var(--danger)}
+.privacy{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--ink-soft);margin-top:10px}
+.privacy svg{width:14px;height:14px;flex:0 0 auto;margin-top:2px;color:var(--sage-deep)}
+.link-row{display:flex;gap:8px;margin-top:12px}
+.link-row input{flex:1;font-size:12.5px;color:var(--ink-soft);background:var(--paper-2);border-color:var(--line)}
+.mini-btn{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:0 14px;
+  font-family:inherit;font-weight:700;font-size:12px;color:var(--terra-deep);cursor:pointer;
+  display:flex;align-items:center;gap:6px;transition:border-color .2s,transform .2s}
+.mini-btn:hover{border-color:var(--terra);transform:translateY(-1px)}
+.mini-btn svg{width:14px;height:14px}
+.card-foot{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px}
+
+/* wishes */
+.wish-badge{font-size:11px;font-weight:700;background:rgba(125,143,98,.14);color:var(--sage-deep);
+  border:1px solid rgba(125,143,98,.35);border-radius:999px;padding:3px 11px;white-space:nowrap}
+.wishes-host{max-height:330px;overflow-y:auto;margin-top:10px;padding-right:6px;
+  scrollbar-color:rgba(194,94,58,.5) var(--paper-2);scrollbar-width:thin}
+.wish{border:1px solid var(--line);background:#fff;border-radius:14px;padding:13px 14px;margin:9px 0;
+  animation:wishIn .45s ease-out;transition:transform .25s,border-color .25s;position:relative}
+.wish:hover{transform:translateX(3px);border-color:var(--gold)}
+@keyframes wishIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.wish-head{display:flex;align-items:center;gap:8px}
+.wish-head .g{font-size:18px}
+.wish-head strong{font-size:13.5px;color:var(--ink)}
+.wish-head time{margin-left:auto;font-size:10.5px;color:var(--ink-soft);white-space:nowrap}
+.wish p{margin:7px 0 0;font-size:13px;line-height:1.55;color:var(--ink-soft);white-space:pre-wrap}
+.wish .rm{position:absolute;top:8px;right:8px;border:none;background:none;color:#c9bda8;cursor:pointer;
+  font-size:13px;line-height:1;padding:4px;border-radius:6px;opacity:0;transition:opacity .2s,color .2s}
+.wish:hover .rm,.wish .rm:focus-visible{opacity:1}
+.wish .rm:hover{color:var(--danger)}
+.wish-head time{padding-right:18px}
+.empty{font-size:13px;color:var(--ink-soft);font-style:italic;text-align:center;padding:20px 6px}
+.locked{display:flex;gap:12px;align-items:flex-start;border:1px dashed var(--line);border-radius:14px;
+  padding:16px;background:rgba(244,236,221,.5);margin-top:10px}
+.locked svg{width:20px;height:20px;color:var(--sage-deep);flex:0 0 auto;margin-top:2px}
+.locked p{margin:0;font-size:13px;color:var(--ink-soft)}
+.locked b{color:var(--ink)}
+
+/* reveal on scroll */
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+
+/* ---------- FOOTER ---------- */
+footer{position:relative;z-index:3;text-align:center;padding:34px 0 46px;color:var(--ink-soft);font-size:12.5px}
+footer .rule{width:120px;height:1px;margin:0 auto 22px;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
+footer strong{color:var(--ink)}
+footer .linkish{font-size:12.5px}
+
+/* ---------- MODAL ---------- */
+.overlay{position:fixed;inset:0;z-index:90;background:rgba(51,41,31,.45);
+  backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
+  display:flex;align-items:center;justify-content:center;padding:20px;
+  opacity:0;pointer-events:none;transition:opacity .3s}
+.overlay.open{opacity:1;pointer-events:auto}
+.dialog{background:var(--card);border:1px solid var(--line);border-radius:22px;max-width:660px;width:100%;
+  max-height:84vh;overflow-y:auto;padding:30px clamp(20px,4vw,36px);box-shadow:0 30px 80px rgba(51,41,31,.35);
+  transform:translateY(18px) scale(.98);transition:transform .35s cubic-bezier(.2,.8,.2,1);
+  scrollbar-color:rgba(194,94,58,.5) var(--paper-2);scrollbar-width:thin}
+.overlay.open .dialog{transform:none}
+.dialog h3{font-family:'Fraunces',serif;font-weight:600;font-size:1.55rem;margin:0 0 4px;color:var(--ink)}
+.dialog h4{font-family:'Fraunces',serif;font-weight:600;font-size:1.05rem;margin:24px 0 8px;color:var(--terra-deep)}
+.dialog p,.dialog li{font-size:13.5px;color:var(--ink-soft)}
+.dialog b{color:var(--ink)}
+.dialog code{background:var(--paper-2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;
+  font-size:12px;color:var(--terra-deep);font-family:ui-monospace,Menlo,Consolas,monospace}
+.dialog ol{padding-left:20px;margin:8px 0}
+.dialog li{margin:7px 0}
+.dlg-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+.close-x{border:1px solid var(--line);background:var(--paper-2);border-radius:50%;width:34px;height:34px;
+  cursor:pointer;color:var(--ink-soft);font-size:15px;line-height:1;flex:0 0 auto;transition:border-color .2s,color .2s}
+.close-x:hover{border-color:var(--danger);color:var(--danger)}
+.store-map{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:12px}
+.store-row{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:12px 14px;font-size:12.5px;background:#fff}
+.store-row+.store-row{border-top:1px solid var(--line)}
+.store-row b{color:var(--terra-deep);font-size:12px}
+.store-row span{color:var(--ink-soft)}
+pre.rules{background:var(--ink);color:#f0e6d2;border-radius:14px;padding:16px;font-size:11.5px;
+  line-height:1.55;overflow-x:auto;font-family:ui-monospace,Menlo,Consolas,monospace;
+  scrollbar-color:rgba(217,154,61,.6) #4a3d2f;scrollbar-width:thin}
+.note{border-left:3px solid var(--gold);background:rgba(217,154,61,.09);border-radius:0 10px 10px 0;
+  padding:10px 14px;font-size:12.5px;color:var(--ink-soft);margin-top:14px}
+
+/* ---------- TOASTS ---------- */
+#toasts{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:100;
+  display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;width:min(92vw,480px)}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--paper);
+  border-radius:999px;padding:11px 20px;font-size:13px;box-shadow:0 14px 36px rgba(51,41,31,.4);
+  animation:toastIn .4s cubic-bezier(.2,1.2,.3,1);max-width:100%}
+.toast.out{animation:toastOut .3s ease forwards}
+.toast button{border:none;background:var(--gold);color:var(--ink);font-family:inherit;font-weight:700;
+  font-size:12px;border-radius:999px;padding:5px 13px;cursor:pointer;flex:0 0 auto}
+@keyframes toastIn{from{opacity:0;transform:translateY(16px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateY(10px) scale(.96)}}
+
+/* ---------- CELEBRATION ---------- */
+body.celebrate .sky{background:linear-gradient(180deg,#fdeecd 0%,#f9d9a8 40%,#f2bd97 75%,#e8a98c 100%)}
+body.celebrate .time b{color:var(--terra-deep);text-shadow:0 0 22px rgba(217,154,61,.75)}
+body.celebrate .tree-svg{filter:drop-shadow(0 0 34px rgba(217,154,61,.65))}
+
+/* ---------- RESPONSIVE ---------- */
+@media(max-width:880px){
+  .stage-grid{grid-template-columns:1fr}
+  .tree-side{position:static}
+}
+@media(max-width:760px){ .vol{display:none} }
+@media(max-width:560px){
+  .icon-btn .txt{display:none}
+  .icon-btn{padding:0 12px}
+  .badge .btxt{display:none}
+  .badge{padding:7px 9px}
+  .brand{font-size:15px}
+  .card{padding:20px}
+  .store-row{grid-template-columns:1fr}
+}
+/* ---------- REDUCED MOTION ---------- */
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  #motes{display:none}
+  html{scroll-behavior:auto}
+}
+</style>
+</head>
+<body>
+
+<div class="sky" aria-hidden="true"></div>
+<div class="sun-haze" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+<div id="motes" aria-hidden="true"></div>
+<div id="fx" aria-hidden="true"></div>
+
+<nav>
+  <a class="brand" href="#top"><span class="mark">✳</span>Kaash’s Wishing Tree</a>
+  <div class="nav-right">
+    <button class="badge connecting" id="modeBadge" type="button" title="Where your wishes are stored — tap for the guide">
+      <span class="dot"></span><span class="btxt" id="modeLabel">connecting…</span>
+    </button>
+    <input class="vol" id="volSlider" type="range" min="0" max="1" step="0.01" value="0.45" aria-label="Music volume" />
+    <button class="icon-btn" id="soundBtn" type="button" aria-pressed="true" title="Golden-hour music box — toggle sound">
+      <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+      <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><line x1="16" y1="9" x2="22" y2="15"/><line x1="22" y1="9" x2="16" y2="15"/></svg>
+      <span class="txt" id="soundLabel">Sound on</span>
+    </button>
+    <button class="icon-btn" id="shareTop" type="button" title="Share this tree">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+      <span class="txt">Share</span>
+    </button>
+  </div>
+</nav>
+
+<main class="wrap" id="top">
+
+  <header class="hero">
+    <p class="eyebrow stage-in d1" id="eyebrow">A quiet ritual for a new beginning</p>
+    <h1 id="heroTitle" class="stage-in d2">Give every wish<br /><em>a place to land.</em></h1>
+    <p class="sub stage-in d3">Plant a little tree at first light, share it with the people you love,
+      and let their wishes hang from its branches like paper tags — gathered gently by
+      <strong>Kaash Varshney</strong> for the year ahead.</p>
+
+    <div class="countdown stage-in d4" role="timer" aria-label="Countdown to the new year">
+      <div class="time"><b id="days">--</b><span>days</span></div><div class="tsep">·</div>
+      <div class="time"><b id="hours">--</b><span>hours</span></div><div class="tsep">·</div>
+      <div class="time"><b id="mins">--</b><span>minutes</span></div><div class="tsep">·</div>
+      <div class="time"><b id="secs">--</b><span>seconds</span></div>
+    </div>
+    <p class="count-note stage-in d4" id="countNote">until January 1, 2027</p>
+
+    <div class="actions stage-in d5">
+      <button class="btn primary" id="plantTop" type="button"><span class="shine"></span>🌱 Plant your tree</button>
+      <button class="btn ghost" id="shareHero" type="button"><span class="shine"></span>Share this tree ↗</button>
+    </div>
+  </header>
+
+  <section class="stage-grid" id="stage">
+
+    <div class="tree-side reveal">
+      <p class="stage-eyebrow" id="stageEyebrow">A tree awaits its name</p>
+      <h2 class="owner-name" id="treeOwner"><em>The Wishing Tree</em></h2>
+      <p class="tree-hint" id="treeHint">Plant it, and the first light is yours.</p>
+      <div><span class="count-pill" id="wishCount" hidden>0 wishes</span></div>
+
+      <svg class="tree-svg" id="treeSvg" viewBox="0 0 340 380" role="img" aria-label="A wishing tree with hanging paper wish tags">
+        <defs>
+          <radialGradient id="sunGrad" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#f9cd94" stop-opacity=".9"/>
+            <stop offset="55%" stop-color="#f4b48c" stop-opacity=".45"/>
+            <stop offset="100%" stop-color="#f4b48c" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="canopyA" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#93a575"/><stop offset="100%" stop-color="#7d8f62"/>
+          </linearGradient>
+          <linearGradient id="canopyB" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#7d8f62"/><stop offset="100%" stop-color="#5f724a"/>
+          </linearGradient>
+          <linearGradient id="tagGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fffdf7"/><stop offset="100%" stop-color="#f4ecdd"/>
+          </linearGradient>
+        </defs>
+
+        <circle class="sun-disc" cx="170" cy="150" r="122" fill="url(#sunGrad)"/>
+        <ellipse cx="170" cy="346" rx="100" ry="9" fill="#d9c4a5" opacity=".55"/>
+
+        <path d="M170 344 C168 302 166 264 170 220 C172 202 176 188 183 174"
+              fill="none" stroke="#6b4f37" stroke-width="7" stroke-linecap="round"/>
+        <path d="M170 252 C152 238 140 226 132 208" fill="none" stroke="#6b4f37" stroke-width="4.5" stroke-linecap="round"/>
+        <path d="M171 234 C192 222 204 212 213 198" fill="none" stroke="#6b4f37" stroke-width="4.5" stroke-linecap="round"/>
+
+        <ellipse cx="120" cy="182" rx="62" ry="50" fill="url(#canopyB)"/>
+        <ellipse cx="224" cy="176" rx="60" ry="48" fill="url(#canopyB)"/>
+        <ellipse cx="170" cy="150" rx="105" ry="88" fill="url(#canopyA)"/>
+        <ellipse cx="170" cy="106" rx="70" ry="52" fill="#a3b483" opacity=".85"/>
+        <ellipse cx="170" cy="212" rx="80" ry="26" fill="#5f724a" opacity=".22"/>
+
+        <g id="blossomLayer"></g>
+        <path class="star-top" d="M170 40 L173.2 50 L183 53 L173.2 56 L170 66 L166.8 56 L157 53 L166.8 50 Z"
+              fill="#d99a3d" stroke="#a34a2c" stroke-width=".8"/>
+        <g id="ambientLayer"></g>
+        <g id="tagLayer"></g>
+      </svg>
+
+      <div class="gift-pile" id="giftPile" aria-hidden="true"></div>
+    </div>
+
+    <div class="panel-side">
+
+      <div class="card reveal" id="createCard">
+        <p class="kicker">For you</p>
+        <h2 id="createTitle">Plant your tree</h2>
+        <p class="lede" id="createLede">A personal tree, just for you. Ownership stays with this browser’s
+          private sign-in — no password, no account.</p>
+
+        <div id="createForm">
+          <div class="field">
+            <label for="ownerInput">Your name</label>
+            <input type="text" id="ownerInput" maxlength="35" placeholder="e.g. Kaash" autocomplete="name" />
+          </div>
+          <button class="btn primary full" id="createBtn" type="button" disabled><span class="shine"></span>🌱 Plant my tree</button>
+          <div class="card-foot">
+            <button class="linkish" id="returnLastBtn" type="button" hidden>↩ Return to my last tree</button>
+          </div>
+        </div>
+
+        <div id="linkRow" hidden>
+          <div class="link-row">
+            <input type="text" id="linkInput" readonly aria-label="Your tree link" />
+            <button class="mini-btn" id="copyLinkBtn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+              Copy
+            </button>
+          </div>
+          <div class="card-foot">
+            <button class="linkish" id="newTreeBtn" type="button">✳ Plant a different tree</button>
+          </div>
+        </div>
+
+        <p class="status" id="createStatus" aria-live="polite"></p>
+      </div>
+
+      <div class="card reveal" id="sendCard">
+        <p class="kicker">For someone you love</p>
+        <h2>Leave a little wish</h2>
+        <p class="lede" id="sendIntro">Plant a tree or open a friend’s shared link, then hang a wish on its branches.</p>
+
+        <div class="field">
+          <label for="senderInput">Your name (optional)</label>
+          <input type="text" id="senderInput" maxlength="35" placeholder="Anonymous is lovely too" />
+        </div>
+
+        <div class="field">
+          <label>Choose a little gift</label>
+          <div class="chips" id="giftChips" role="group" aria-label="Choose a gift"></div>
+        </div>
+
+        <div class="field">
+          <label for="wishInput">Your New Year wish</label>
+          <textarea id="wishInput" maxlength="300" placeholder="May your mornings be soft and your tea always warm…"></textarea>
+          <div class="char-row"><span></span><span class="char-count" id="charCount">0 / 300</span></div>
+        </div>
+
+        <button class="btn primary full" id="sendBtn" type="button" disabled><span class="shine"></span>Hang my wish ✨</button>
+        <p class="status" id="sendStatus" aria-live="polite"></p>
+        <p class="privacy">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <span id="privacyNote">Wishes are private — only the tree’s owner can read them.</span>
+        </p>
+      </div>
+
+      <div class="card reveal" id="wishesCard">
+        <p class="kicker">Under this tree</p>
+        <h2>Wishes <span class="wish-badge" id="wishesBadge" hidden>0</span></h2>
+
+        <div class="locked" id="lockedNote">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <p><b>Sealed with care.</b> Only the tree’s owner can read the wishes. Yours will land
+            privately on the branches — you’ll see your own tag appear the moment you send it.</p>
+        </div>
+
+        <div class="wishes-host" id="wishesHost" hidden></div>
+      </div>
+
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="rule"></div>
+  Made with ✦ for new beginnings · <strong>Kaash Varshney</strong> · New Year 2027<br /><br />
+  <button class="linkish" id="storageBtn" type="button">How your wishes are stored →</button>
+</footer>
+
+<!-- ---------- STORAGE GUIDE MODAL ---------- -->
+<div class="overlay" id="storageModal" role="dialog" aria-modal="true" aria-labelledby="storageTitle">
+  <div class="dialog">
+    <div class="dlg-head">
+      <div>
+        <p class="kicker" style="font-size:10.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--terra);font-weight:700;margin:0 0 6px">The keeper’s guide</p>
+        <h3 id="storageTitle">Where every name &amp; wish lives</h3>
+      </div>
+      <button class="close-x" id="modalClose" type="button" aria-label="Close guide">✕</button>
+    </div>
+    <p>Every wish is written to <b>your own Firebase project</b> — you can read all of it,
+      from any device, forever. Here is the whole map:</p>
+
+    <div class="store-map">
+      <div class="store-row"><b>☁️ Your Firebase cloud<br>(source of truth)</b>
+        <span>Firestore → <code>trees/{treeId}</code> holds <code>name</code>, <code>ownerUid</code>, <code>createdAt</code>.
+        Inside it, <code>trees/{treeId}/messages/*</code> holds each wish: <code>from</code>, <code>gift</code>,
+        <code>text</code>, <code>senderUid</code>, <code>createdAt</code>.</span></div>
+      <div class="store-row"><b>🌱 Your device<br>(the owner)</b>
+        <span>Firebase’s anonymous sign-in persists in this browser (IndexedDB). That UID <b>is</b> your
+        ownership key — it’s why only you can open the wishes. <code>localStorage["nyw_current"]</code>
+        remembers your tree link. Clearing site data or switching browsers loses owner access
+        (add Google sign-in before a big public launch).</span></div>
+      <div class="store-row"><b>💌 Visitor devices</b>
+        <span>Only a temporary anonymous session. Their name and message travel to <b>your</b> cloud
+        and are not kept on their device. They can never list or read anyone’s wishes.</span></div>
+      <div class="store-row"><b>📴 Offline keepsake</b>
+        <span>If Firebase can’t be reached, the tree still works — everything is kept as JSON in
+        <code>localStorage["nyw_local_trees"]</code> on that device only. The badge in the top bar
+        tells you which mode you’re in.</span></div>
+    </div>
+
+    <h4>Read everything yourself</h4>
+    <p>Open <b>console.firebase.google.com → new-year-wishes-c85b6 → Firestore Database → Data</b>.
+      Browse <code>trees</code>, click any tree, open its <code>messages</code> subcollection — every
+      sender name and wish is there, exportable any time.</p>
+
+    <h4>One-time setup (3 steps)</h4>
+    <ol>
+      <li><b>Authentication</b> → Sign-in method → <b>Anonymous</b> → Enable → Save.</li>
+      <li><b>Firestore Database</b> → Create database → location <code>asia-south1</code> (India) or <code>us-central1</code>.</li>
+      <li><b>Firestore → Rules</b> → delete everything, paste the rules below, click <b>Publish</b>.</li>
+    </ol>
+    <button class="mini-btn" id="copyRulesBtn" type="button" style="margin-bottom:10px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+      Copy firestore.rules
+    </button>
+    <pre class="rules" id="rulesPre"></pre>
+
+    <div class="note">⚠️ Serve over <b>http(s)</b> — never open the file directly (<code>file://</code> blocks
+      ES modules). Locally use <code>npx serve .</code> or <code>python -m http.server 8000</code>.
+      Deploy with <code>firebase deploy --only hosting</code>.</div>
+  </div>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+<audio id="bgMusic" src="music.mp3" preload="auto" loop></audio>
+
+<script type="module">
+/* ============================================================
+   GOLDEN DAWN ENGINE — all v3 syntax errors repaired, Firebase
+   loaded defensively, on-device fallback keeps the flow alive.
+============================================================ */
+const $ = (id) => document.getElementById(id);
+const setText = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const SVG_NS = "http://www.w3.org/2000/svg";
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const randId = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
+
+/* ---------- STATE ---------- */
+const params = new URLSearchParams(location.search);
+let currentId = params.get("tree") || lsGet("nyw_current") || null;
+let mode = "connecting";           // 'cloud' | 'local'
+let auth = null, db = null, fs = null, currentUser = null;
+let currentTree = null, isOwner = false, stopMessages = null;
+let sessionSent = [];              // visitor's own wishes this visit (visible feedback)
+let selectedGift = "🎁";
+let booted = false;
+const deviceKey = lsGet("nyw_device") || (() => { const k = "dev-" + randId(); lsSet("nyw_device", k); return k; })();
+const LS_TREES = "nyw_local_trees";
+
+const GIFTS = [
+  { e: "🎁", l: "Surprise" }, { e: "🌟", l: "Sparkle" }, { e: "💖", l: "Love" }, { e: "🍀", l: "Luck" },
+  { e: "🎉", l: "Cheer" },   { e: "🌈", l: "Beginnings" }, { e: "🕊️", l: "Peace" }, { e: "⭐", l: "Star" }
+];
+const ANCHORS = [
+  [92,150,16],[118,168,22],[144,182,14],[170,190,24],[196,182,14],[222,168,22],[248,150,16],[262,132,12],
+  [80,132,20],[106,142,12],[132,156,26],[158,164,16],[184,164,26],[210,156,12],[236,142,20],[256,118,14],
+  [100,116,14],[126,128,24],[152,138,12],[178,138,20],[204,128,24],[230,116,14],[140,108,10],[200,108,10]
+];
+const AMBIENT = [[110,192,18,"✦"],[170,206,14,"❀"],[232,188,18,"✧"],[146,202,26,"☾"]];
+const BLOSSOMS = [
+  [118,120,2.4,"#e5a3a3"],[150,96,2,"#d99a3d"],[196,102,2.4,"#e5a3a3"],[228,124,2,"#f4ecdd"],
+  [96,158,2,"#d99a3d"],[248,158,2.2,"#e5a3a3"],[136,146,1.8,"#f4ecdd"],[206,150,2,"#d99a3d"],
+  [168,128,2.2,"#e5a3a3"],[122,178,1.8,"#f4ecdd"],[214,182,2,"#e5a3a3"],[176,86,1.8,"#d99a3d"]
+];
+const CONF_COLORS = ["#c25e3a","#d99a3d","#e5a3a3","#7d8f62","#f4ecdd","#a34a2c"];
+
+const RULES = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /trees/{treeId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 35;
+      allow update, delete: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow read: if request.auth != null
+          && get(/databases/$(database)/documents/trees/$(treeId)).data.ownerUid == request.auth.uid;
+        allow create: if request.auth != null
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 300
+          && request.resource.data.from is string
+          && request.resource.data.from.size() <= 35
+          && request.resource.data.gift is string
+          && request.resource.data.gift.size() <= 8
+          && (request.resource.data.senderUid == request.auth.uid
+              || get(/databases/$(database)/documents/trees/$(treeId)).data.ownerUid == request.auth.uid);
+        allow update: if false;
+        allow delete: if request.auth != null
+          && get(/databases/$(database)/documents/trees/$(treeId)).data.ownerUid == request.auth.uid;
+      }
+    }
+  }
+}`;
+
+/* ---------- TOASTS ---------- */
+function toast(msg, action) {
+  const host = $("toasts"); if (!host) return;
+  const t = document.createElement("div"); t.className = "toast";
+  const s = document.createElement("span"); s.textContent = msg; t.appendChild(s);
+  let life = 4200;
+  if (action) {
+    life = 6500;
+    const b = document.createElement("button"); b.type = "button"; b.textContent = action.label;
+    b.addEventListener("click", () => { action.fn(); dismiss(); });
+    t.appendChild(b);
+  }
+  host.appendChild(t);
+  const dismiss = () => { t.classList.add("out"); setTimeout(() => t.remove(), 320); };
+  setTimeout(dismiss, life);
+}
+function setStatus(id, msg, isErr) {
+  const el = $(id); if (!el) return;
+  el.textContent = msg || ""; el.classList.toggle("err", !!isErr);
+}
+
+/* ---------- LOCAL STORE ---------- */
+function readLocalTrees() { try { return JSON.parse(lsGet(LS_TREES) || "{}"); } catch { return {}; } }
+function writeLocalTrees(t) { lsSet(LS_TREES, JSON.stringify(t)); }
+
+/* ---------- ATMOSPHERE ---------- */
+function spawnMotes() {
+  const host = $("motes"); if (!host || reducedMotion) return;
+  const count = innerWidth < 720 ? 12 : 24;
+  for (let i = 0; i < count; i++) {
+    const m = document.createElement("span"); m.className = "mote";
+    const size = 3 + Math.random() * 5;
+    m.style.width = size + "px"; m.style.height = size + "px";
+    m.style.left = (Math.random() * 100) + "vw";
+    m.style.setProperty("--drift", (Math.random() * 90 - 45) + "px");
+    m.style.setProperty("--mo", String(0.3 + Math.random() * 0.45));
+    m.style.animationDuration = (14 + Math.random() * 14) + "s";
+    m.style.animationDelay = (-Math.random() * 22) + "s";
+    host.appendChild(m);
+  }
+}
+function confetti(n) {
+  const host = $("fx"); if (!host || reducedMotion) return;
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement("span"); c.className = "confetto";
+    c.style.left = (Math.random() * 100) + "vw";
+    c.style.width = (6 + Math.random() * 5) + "px";
+    c.style.height = (9 + Math.random() * 6) + "px";
+    c.style.background = CONF_COLORS[i % CONF_COLORS.length];
+    c.style.setProperty("--drift", (Math.random() * 160 - 80) + "px");
+    c.style.setProperty("--spin", (360 + Math.random() * 540) + "deg");
+    c.style.animationDuration = (4.5 + Math.random() * 3.5) + "s";
+    c.style.animationDelay = (Math.random() * 1.2) + "s";
+    host.appendChild(c);
+    setTimeout(() => c.remove(), 9500);
+  }
+}
+function burstAtTree() {
+  const svg = $("treeSvg"), host = $("fx");
+  if (!svg || !host || reducedMotion) return;
+  const r = svg.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height * 0.42;
+  for (let i = 0; i < 14; i++) {
+    const b = document.createElement("span"); b.className = "burst-bit";
+    const size = 5 + Math.random() * 5;
+    b.style.width = size + "px"; b.style.height = size * 1.3 + "px";
+    b.style.left = cx + "px"; b.style.top = cy + "px";
+    b.style.background = CONF_COLORS[i % CONF_COLORS.length];
+    const ang = Math.random() * Math.PI * 2, dist = 45 + Math.random() * 85;
+    b.style.setProperty("--dx", Math.cos(ang) * dist + "px");
+    b.style.setProperty("--dy", (Math.sin(ang) * dist - 45) + "px");
+    b.style.setProperty("--spin", (120 + Math.random() * 300) + "deg");
+    host.appendChild(b);
+    setTimeout(() => b.remove(), 1100);
+  }
+}
+
+/* ---------- TREE RENDERING ---------- */
+function drawBlossoms() {
+  const layer = $("blossomLayer"); if (!layer || layer.childElementCount) return;
+  BLOSSOMS.forEach((b, i) => {
+    const c = document.createElementNS(SVG_NS, "circle");
+    c.setAttribute("cx", b[0]); c.setAttribute("cy", b[1]); c.setAttribute("r", b[2]);
+    c.setAttribute("fill", b[3]); c.setAttribute("class", "blossom");
+    c.style.animationDelay = (i * 0.37) + "s";
+    layer.appendChild(c);
+  });
+}
+function makeTag(anchor, item, opts) {
+  const [x, y, len] = anchor;
+  const g = document.createElementNS(SVG_NS, "g");
+  g.setAttribute("class", "wish-tag" + (opts.ambient ? " ambient" : ""));
+  g.style.transformOrigin = x + "px " + y + "px";
+  g.style.animationDelay = (opts.i * 0.06) + "s, " + (opts.i * 0.31) + "s";
+  const line = document.createElementNS(SVG_NS, "line");
+  line.setAttribute("x1", x); line.setAttribute("y1", y);
+  line.setAttribute("x2", x); line.setAttribute("y2", y + len);
+  line.setAttribute("stroke", "#a34a2c"); line.setAttribute("stroke-width", "0.9");
+  const rect = document.createElementNS(SVG_NS, "rect");
+  rect.setAttribute("x", x - 9); rect.setAttribute("y", y + len);
+  rect.setAttribute("width", 18); rect.setAttribute("height", 24);
+  rect.setAttribute("rx", 3.5); rect.setAttribute("fill", "url(#tagGrad)");
+  rect.setAttribute("stroke", "#c9a25e"); rect.setAttribute("stroke-width", "0.8");
+  const hole = document.createElementNS(SVG_NS, "circle");
+  hole.setAttribute("cx", x); hole.setAttribute("cy", y + len + 4);
+  hole.setAttribute("r", 1.4); hole.setAttribute("fill", "none");
+  hole.setAttribute("stroke", "#c9a25e"); hole.setAttribute("stroke-width", "0.7");
+  const glyph = document.createElementNS(SVG_NS, "text");
+  glyph.setAttribute("x", x); glyph.setAttribute("y", y + len + 17.5);
+  glyph.setAttribute("font-size", opts.ambient ? "9" : "10.5");
+  glyph.setAttribute("text-anchor", "middle");
+  glyph.textContent = opts.ambient ? opts.symbol : (item.gift || "🎁");
+  g.append(line, rect, hole, glyph);
+  if (!opts.ambient) {
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("role", "img");
+    g.setAttribute("aria-label", "Wish from " + (item.from || "someone special"));
+    const show = (evt) => showTip(evt, item, opts.canReadText, g);
+    g.addEventListener("pointerenter", show);
+    g.addEventListener("pointerleave", hideTip);
+    g.addEventListener("focus", show);
+    g.addEventListener("blur", hideTip);
+  }
+  return g;
+}
+function drawAmbient() {
+  const layer = $("ambientLayer"); if (!layer || layer.childElementCount) return;
+  AMBIENT.forEach((a, i) => layer.appendChild(
+    makeTag([a[0], a[1], a[2]], null, { ambient: true, symbol: a[3], i })
+  ));
+}
+let tipEl = null;
+function showTip(evt, item, canReadText, g) {
+  if (!tipEl) { tipEl = document.createElement("div"); tipEl.className = "tip"; document.body.appendChild(tipEl); }
+  tipEl.replaceChildren();
+  const b = document.createElement("b");
+  b.textContent = (item.gift || "🎁") + "  " + (item.from || "Someone special") + (item.mine ? " (you)" : "");
+  tipEl.appendChild(b);
+  const s = document.createElement("span");
+  s.textContent = canReadText ? String(item.text || "").slice(0, 140) : "A private wish, sealed for the owner ✦";
+  tipEl.appendChild(s);
+  let px, py;
+  if (evt && evt.clientX) { px = evt.clientX; py = evt.clientY; }
+  else { const r = g.getBoundingClientRect(); px = r.left + r.width / 2; py = r.top; }
+  tipEl.style.left = Math.max(8, Math.min(px + 14, innerWidth - 256)) + "px";
+  tipEl.style.top = Math.max(8, py - 12) + "px";
+  tipEl.classList.add("show");
+}
+function hideTip() { if (tipEl) tipEl.classList.remove("show"); }
+
+function decorate(items, canReadText) {
+  drawBlossoms(); drawAmbient();
+  const layer = $("tagLayer"), pile = $("giftPile");
+  if (!layer || !pile) return;
+  layer.replaceChildren(); pile.replaceChildren();
+  const list = Array.isArray(items) ? items : [];
+  list.slice(0, 24).forEach((item, i) => {
+    layer.appendChild(makeTag(ANCHORS[i % ANCHORS.length], item, { i, canReadText }));
+    const gift = document.createElement("span");
+    gift.textContent = item.gift || "🎁";
+    gift.style.animationDelay = (i * 0.05) + "s, " + (i * 0.19) + "s";
+    gift.title = item.from || "Someone special";
+    pile.appendChild(gift);
+  });
+}
+
+/* ---------- WISHES LIST ---------- */
+function fmtTime(item) {
+  try {
+    if (item.createdAt && typeof item.createdAt.toDate === "function")
+      return item.createdAt.toDate().toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    if (typeof item.createdAt === "number")
+      return new Date(item.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  } catch {}
+  return "just now";
+}
+function renderWishes(items) {
+  const host = $("wishesHost"), locked = $("lockedNote"), badge = $("wishesBadge"), pill = $("wishCount");
+  const list = Array.isArray(items) ? items : [];
+  if (isOwner) {
+    if (locked) locked.hidden = true;
+    if (host) {
+      host.hidden = false; host.replaceChildren();
+      if (!list.length) {
+        const e = document.createElement("div"); e.className = "empty";
+        e.textContent = "No wishes yet — share your tree and let the first one land.";
+        host.appendChild(e);
+      } else {
+        list.forEach((item) => {
+          const card = document.createElement("div"); card.className = "wish";
+          const head = document.createElement("div"); head.className = "wish-head";
+          const g = document.createElement("span"); g.className = "g"; g.textContent = item.gift || "🎁";
+          const who = document.createElement("strong"); who.textContent = item.from || "Someone special";
+          const when = document.createElement("time"); when.textContent = fmtTime(item);
+          head.append(g, who, when);
+          const body = document.createElement("p"); body.textContent = item.text || "";
+          const rm = document.createElement("button"); rm.className = "rm"; rm.type = "button";
+          rm.textContent = "✕"; rm.title = "Remove this wish"; rm.setAttribute("aria-label", "Remove wish from " + (item.from || "someone"));
+          rm.addEventListener("click", () => removeWish(item));
+          card.append(head, body, rm);
+          host.appendChild(card);
+        });
+      }
+    }
+    if (badge) { badge.hidden = false; badge.textContent = String(list.length); }
+    if (pill) { pill.hidden = false; pill.textContent = list.length + (list.length === 1 ? " wish" : " wishes"); }
+    setText("treeHint", list.length
+      ? list.length + " little " + (list.length === 1 ? "wish is" : "wishes are") + " waiting for you"
+      : "Share the link — the branches are listening.");
+  } else {
+    if (locked) locked.hidden = false;
+    if (host) { host.hidden = true; host.replaceChildren(); }
+    if (badge) badge.hidden = true;
+    if (pill) pill.hidden = true;
+  }
+  decorate(isOwner ? list : sessionSent, isOwner);
+}
+async function removeWish(item) {
+  const backup = { ...item };
+  try {
+    if (currentId && currentId.startsWith("local-")) {
+      const trees = readLocalTrees(); const t = trees[currentId]; if (!t) return;
+      t.messages = t.messages.filter((m) => m.id !== item.id);
+      writeLocalTrees(trees); renderWishes(t.messages);
+    } else if (mode === "cloud" && item.id) {
+      await fs.deleteDoc(fs.doc(db, "trees", currentId, "messages", item.id));
+    }
+    toast("Wish removed", { label: "Undo", fn: () => restoreWish(backup) });
+  } catch (err) { console.error(err); setStatus("sendStatus", explainError(err), true); }
+}
+async function restoreWish(item) {
+  try {
+    if (currentId && currentId.startsWith("local-")) {
+      const trees = readLocalTrees(); const t = trees[currentId]; if (!t) return;
+      t.messages.push({ id: item.id || randId(), from: item.from, gift: item.gift, text: item.text, createdAt: item.createdAt || Date.now() });
+      t.messages.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      writeLocalTrees(trees); renderWishes(t.messages);
+    } else if (mode === "cloud") {
+      await fs.addDoc(fs.collection(db, "trees", currentId, "messages"), {
+        from: item.from || "", gift: item.gift || "🎁", text: item.text || "",
+        senderUid: item.senderUid || currentUser.uid, createdAt: fs.serverTimestamp()
+      });
+    }
+    toast("Wish restored ✦");
+  } catch (err) { console.error(err); toast("Could not restore — " + explainError(err)); }
+}
+
+/* ---------- URL / MODE ---------- */
+function treeUrl(id) {
+  const u = new URL(location.href); u.search = ""; u.hash = "";
+  u.searchParams.set("tree", id); return u.toString();
+}
+function setBadge(state, label) {
+  const b = $("modeBadge"); if (!b) return;
+  b.classList.remove("connecting", "cloud", "local"); b.classList.add(state);
+  setText("modeLabel", label);
+}
+function explainError(err) {
+  const code = (err && err.code) || "";
+  if (code === "permission-denied") return "Blocked by Firestore rules — publish the rules from the storage guide below.";
+  if (code === "auth/operation-not-allowed") return "Anonymous sign-in is off — enable it in Firebase Authentication.";
+  if (code === "unavailable") return "Network unavailable — check your connection.";
+  return (err && err.message) ? String(err.message).slice(0, 140) : "Please try again.";
+}
+
+/* ---------- SHOW TREE ---------- */
+async function showTree() {
+  if (stopMessages) { stopMessages(); stopMessages = null; }
+  sessionSent = [];
+  const sendBtn = $("sendBtn"), createForm = $("createForm"), linkRow = $("linkRow"),
+        returnBtn = $("returnLastBtn"), lastId = lsGet("nyw_current");
+  if (returnBtn) returnBtn.hidden = !(lastId && lastId !== currentId);
+
+  if (!currentId) {
+    currentTree = null; isOwner = false;
+    setText("stageEyebrow", "A tree awaits its name");
+    const owner = $("treeOwner");
+    if (owner) { owner.replaceChildren(); const em = document.createElement("em"); em.textContent = "The Wishing Tree"; owner.appendChild(em); }
+    setText("treeHint", "Plant it, and the first light is yours.");
+    setText("sendIntro", "Plant a tree or open a friend’s shared link, then hang a wish on its branches.");
+    setText("privacyNote", "Wishes are private — only the tree’s owner can read them.");
+    setText("createTitle", "Plant your tree");
+    if (createForm) createForm.hidden = false;
+    if (linkRow) linkRow.hidden = true;
+    if (sendBtn) sendBtn.disabled = true;
+    setStatus("sendStatus", ""); setStatus("createStatus", "");
+    renderWishes([]);
+    return;
+  }
+
+  try {
+    let data = null;
+    if (currentId.startsWith("local-")) {
+      data = readLocalTrees()[currentId] || null;
+    } else if (mode === "cloud") {
+      const snap = await fs.getDoc(fs.doc(db, "trees", currentId));
+      if (snap.exists()) data = snap.data();
+    }
+    if (!data) {
+      currentTree = null; isOwner = false;
+      setText("stageEyebrow", "Hmm…");
+      setText("treeOwner", "Tree not found");
+      setText("treeHint", mode === "local"
+        ? "This link belongs to a cloud tree — reconnect to the internet to open it."
+        : "Check that the shared link is complete.");
+      setText("sendIntro", "This tree link doesn’t exist here.");
+      if (sendBtn) sendBtn.disabled = true;
+      if (createForm) createForm.hidden = false;
+      if (linkRow) linkRow.hidden = true;
+      renderWishes([]);
+      return;
+    }
+    currentTree = data;
+    isOwner = currentId.startsWith("local-")
+      ? data.ownerKey === deviceKey
+      : !!(currentUser && data.ownerUid === currentUser.uid);
+
+    setText("stageEyebrow", isOwner ? "Your wishing tree" : "The wishing tree of");
+    setText("treeOwner", data.name || "A Wishing Tree");
+    setText("sendIntro", isOwner
+      ? "This is your tree — you can hang a wish of your own, too."
+      : "Leave a little surprise for " + (data.name || "this person") + ".");
+    setText("privacyNote", isOwner
+      ? "You are the owner. New wishes appear here in real time."
+      : "Your wish is sent privately. Only the tree owner can read it.");
+    setText("createTitle", isOwner ? "Your tree is planted 🌿" : "Want one of your own?");
+    if (createForm) createForm.hidden = !!isOwner;
+    if (linkRow) {
+      linkRow.hidden = !isOwner;
+      const li = $("linkInput"); if (li) li.value = treeUrl(currentId);
+    }
+    if (sendBtn) sendBtn.disabled = !booted;
+
+    if (isOwner) {
+      if (currentId.startsWith("local-")) {
+        renderWishes(data.messages || []);
+      } else {
+        const q = fs.query(fs.collection(db, "trees", currentId, "messages"), fs.orderBy("createdAt", "desc"));
+        stopMessages = fs.onSnapshot(q, (res) => {
+          renderWishes(res.docs.map((d) => ({ id: d.id, ...d.data() })));
+        }, (err) => { console.error(err); setStatus("sendStatus", explainError(err), true); });
+      }
+    } else {
+      setText("treeHint", "Hang a wish — it lands privately on the branches.");
+      renderWishes([]);
+    }
+  } catch (err) {
+    console.error(err);
+    setStatus("sendStatus", explainError(err), true);
+  }
+}
+
+/* ---------- CREATE ---------- */
+async function createTree() {
+  const input = $("ownerInput"); if (!input) return;
+  const name = input.value.trim();
+  if (!name) { setStatus("createStatus", "Please enter your name first.", true); input.focus(); return; }
+  const btn = $("createBtn"); if (btn) btn.disabled = true;
+  try {
+    let id;
+    if (mode === "cloud" && currentUser) {
+      id = "tree-" + randId();
+      await fs.setDoc(fs.doc(db, "trees", id), {
+        name: name.slice(0, 35), ownerUid: currentUser.uid, createdAt: fs.serverTimestamp()
+      });
+    } else {
+      id = "local-" + randId();
+      const trees = readLocalTrees();
+      trees[id] = { id, name: name.slice(0, 35), ownerKey: deviceKey, createdAt: Date.now(), messages: [] };
+      writeLocalTrees(trees);
+    }
+    currentId = id; lsSet("nyw_current", id);
+    history.replaceState({}, "", treeUrl(id));
+    setStatus("createStatus", mode === "cloud"
+      ? "Your cloud tree is planted — share its link! ☁️"
+      : "Planted on this device — share the link, or connect Firebase to sync. 🌱");
+    chime([81, 85]);
+    await showTree();
+    burstAtTree();
+    toast("Your tree is planted 🌿 Copy the link to share it.");
+  } catch (err) {
+    console.error(err); setStatus("createStatus", explainError(err), true);
+  } finally { if (btn) btn.disabled = false; }
+}
+
+/* ---------- SEND ---------- */
+async function sendWish() {
+  const wishInput = $("wishInput"); if (!wishInput) return;
+  const text = wishInput.value.trim();
+  if (!currentId || !currentTree) { setStatus("sendStatus", "Open a valid wishing tree first.", true); return; }
+  if (!text) { setStatus("sendStatus", "Write a wish before hanging it.", true); wishInput.focus(); return; }
+  const btn = $("sendBtn"); if (btn) btn.disabled = true;
+  const from = (($("senderInput") || {}).value || "").trim().slice(0, 35);
+  try {
+    if (currentId.startsWith("local-")) {
+      const trees = readLocalTrees(); const t = trees[currentId];
+      if (!t) throw new Error("Tree missing on this device.");
+      t.messages.unshift({ id: randId(), from, gift: selectedGift, text: text.slice(0, 300), createdAt: Date.now() });
+      writeLocalTrees(trees);
+      if (isOwner) renderWishes(t.messages);
+    } else {
+      if (mode !== "cloud" || !currentUser) throw new Error("Still connecting — try again in a moment.");
+      await fs.addDoc(fs.collection(db, "trees", currentId, "messages"), {
+        from, gift: selectedGift, text: text.slice(0, 300),
+        senderUid: currentUser.uid, createdAt: fs.serverTimestamp()
+      });
+    }
+    if (!isOwner) {
+      sessionSent.unshift({ from: from || "You", gift: selectedGift, text: text.slice(0, 300), mine: true });
+      decorate(sessionSent, true);
+    }
+    wishInput.value = ""; updateCharCount();
+    setStatus("sendStatus", "Your wish is on the tree ✨ Only the owner can read it.");
+    chime([78, 81, 85]);
+    burstAtTree();
+    toast("A wish just landed on the branches ✨");
+  } catch (err) {
+    console.error(err); setStatus("sendStatus", explainError(err), true);
+  } finally { if (btn) btn.disabled = !booted; }
+}
+
+/* ---------- SHARE ---------- */
+async function share() {
+  if (!currentId || !currentTree) {
+    toast("Plant your tree first — then its link is ready to share 🌱");
+    const card = $("createCard"); if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+    const inp = $("ownerInput"); if (inp) setTimeout(() => inp.focus(), 500);
+    return;
+  }
+  const url = treeUrl(currentId);
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: "Kaash’s Wishing Tree", text: "Leave a little New Year wish on my tree 🌿", url });
+    } else {
+      await navigator.clipboard.writeText(url);
+      toast("Tree link copied — send it to someone you love 💌");
+    }
+  } catch (err) {
+    if (!err || err.name !== "AbortError") {
+      const li = $("linkInput");
+      if (li) { li.value = url; li.select(); }
+      toast("Copy the link from the box to share it.");
+    }
+  }
+}
+
+/* ---------- COUNTDOWN + CELEBRATION ---------- */
+let targetYear = 2027, celebrating = false;
+const pad = (n) => String(n).padStart(2, "0");
+function tick() {
+  const now = Date.now();
+  let target = new Date(targetYear, 0, 1, 0, 0, 0).getTime();
+  let diff = target - now;
+  if (diff <= 0) {
+    if (Math.abs(diff) / 3600000 < 48) { celebrate(); return; }
+    targetYear++; target = new Date(targetYear, 0, 1).getTime(); diff = target - now;
+  }
+  setText("days", pad(Math.floor(diff / 86400000)));
+  setText("hours", pad(Math.floor(diff / 3600000) % 24));
+  setText("mins", pad(Math.floor(diff / 60000) % 60));
+  setText("secs", pad(Math.floor(diff / 1000) % 60));
+  setText("countNote", "until January 1, " + targetYear);
+}
+function celebrate() {
+  ["days", "hours", "mins", "secs"].forEach((id) => setText(id, "00"));
+  setText("countNote", "the new year is here");
+  if (celebrating) return;
+  celebrating = true;
+  const h1 = $("heroTitle");
+  if (h1) {
+    h1.replaceChildren();
+    h1.append(document.createTextNode("Happy New Year,"));
+    h1.append(document.createElement("br"));
+    const em = document.createElement("em"); em.textContent = targetYear + "."; h1.append(em);
+  }
+  setText("eyebrow", "Midnight came — the year is yours");
+  document.title = "Happy New Year " + targetYear + " — Kaash’s Wishing Tree";
+  document.body.classList.add("celebrate");
+  confetti(70);
+  chime([76, 81, 85, 88]);
+  toast("Happy New Year " + targetYear + "! 🎉");
+}
+
+/* ---------- SOUND: music.mp3 with generative music-box fallback ---------- */
+let soundOn = lsGet("nyw_sound") !== "off";
+let audioCtx = null, masterGain = null, bellBus = null, schedulerId = null;
+let nextNoteTime = 0, stepIdx = 0, fileOk = false, started = false;
+const music = $("bgMusic");
+const MELODY = [81,78,76,73, 76,78,81,0, 83,81,78,76, 73,76,78,0, 81,78,76,73, 71,73,76,0, 73,71,69,71, 73,76,73,0];
+const BASS = [57, 54, 50, 52];
+const STEP = 60 / 84 / 2;
+
+function ensureCtx() {
+  if (audioCtx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audioCtx = new AC();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = Number(($("volSlider") || { value: 0.45 }).value);
+  masterGain.connect(audioCtx.destination);
+  bellBus = audioCtx.createGain(); bellBus.gain.value = 1;
+  bellBus.connect(masterGain);
+  const delay = audioCtx.createDelay(1); delay.delayTime.value = 0.29;
+  const fb = audioCtx.createGain(); fb.gain.value = 0.3;
+  const wet = audioCtx.createGain(); wet.gain.value = 0.2;
+  bellBus.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(masterGain);
+}
+function bell(t, midi, vel) {
+  if (!audioCtx) return;
+  const f = 440 * Math.pow(2, (midi - 69) / 12);
+  const o = audioCtx.createOscillator(); o.type = "sine";
+  o.frequency.value = f; o.detune.value = (Math.random() * 6 - 3);
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.4 * vel, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 1.5);
+  o.connect(g); g.connect(bellBus); o.start(t); o.stop(t + 1.6);
+  const p = audioCtx.createOscillator(); p.type = "sine"; p.frequency.value = f * 3.01;
+  const pg = audioCtx.createGain();
+  pg.gain.setValueAtTime(0.0001, t);
+  pg.gain.exponentialRampToValueAtTime(0.09 * vel, t + 0.005);
+  pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+  p.connect(pg); pg.connect(bellBus); p.start(t); p.stop(t + 0.35);
+}
+function scheduler() {
+  if (!audioCtx) return;
+  while (nextNoteTime < audioCtx.currentTime + 0.18) {
+    const m = MELODY[stepIdx % MELODY.length];
+    if (m) bell(nextNoteTime, m, 0.85 + Math.random() * 0.15);
+    if (stepIdx % 8 === 0) bell(nextNoteTime, BASS[Math.floor(stepIdx / 8) % BASS.length], 0.5);
+    nextNoteTime += STEP; stepIdx++;
+  }
+}
+function startSynth() {
+  ensureCtx(); if (!audioCtx) return;
+  audioCtx.resume();
+  if (schedulerId) return;
+  nextNoteTime = audioCtx.currentTime + 0.1; stepIdx = 0;
+  schedulerId = setInterval(scheduler, 60);
+}
+function stopSynth() { if (schedulerId) { clearInterval(schedulerId); schedulerId = null; } }
+function startMusic() {
+  if (started || !soundOn) return;
+  started = true;
+  if (music && fileOk) {
+    music.volume = Number(($("volSlider") || { value: 0.45 }).value);
+    music.play().catch(() => { fileOk = false; startSynth(); });
+  } else startSynth();
+  updateSoundUI();
+}
+function updateSoundUI() {
+  const btn = $("soundBtn"); if (!btn) return;
+  btn.classList.toggle("muted", !soundOn);
+  btn.classList.toggle("playing", soundOn && started);
+  btn.setAttribute("aria-pressed", String(soundOn));
+  setText("soundLabel", soundOn ? "Sound on" : "Muted");
+}
+function toggleSound() {
+  soundOn = !soundOn; lsSet("nyw_sound", soundOn ? "on" : "off");
+  if (soundOn) {
+    started = false; startMusic();
+    if (audioCtx) audioCtx.resume();
+  } else {
+    if (music) music.pause();
+    stopSynth();
+    if (audioCtx) audioCtx.suspend();
+    started = false;
+  }
+  updateSoundUI();
+}
+function chime(notes) {
+  if (!soundOn) return;
+  ensureCtx(); if (!audioCtx || audioCtx.state !== "running") return;
+  notes.forEach((n, i) => bell(audioCtx.currentTime + i * 0.09, n, 0.7));
+}
+function initSound() {
+  if (music) {
+    music.addEventListener("canplaythrough", () => { fileOk = true; }, { once: true });
+    music.addEventListener("error", () => { fileOk = false; }, { once: true });
+    if (music.readyState >= 3) fileOk = true;
+  }
+  const vol = $("volSlider");
+  if (vol) {
+    const saved = lsGet("nyw_vol"); if (saved !== null) vol.value = saved;
+    vol.addEventListener("input", () => {
+      const v = Number(vol.value); lsSet("nyw_vol", String(v));
+      if (music) music.volume = v;
+      if (masterGain && audioCtx) masterGain.gain.setTargetAtTime(v, audioCtx.currentTime, 0.05);
+    });
+  }
+  const btn = $("soundBtn"); if (btn) btn.addEventListener("click", toggleSound);
+  document.addEventListener("pointerdown", function first() {
+    document.removeEventListener("pointerdown", first);
+    if (soundOn) startMusic();
+  }, { once: true });
+  document.addEventListener("visibilitychange", () => {
+    if (!soundOn) return;
+    if (document.hidden) { if (music) music.pause(); if (audioCtx) audioCtx.suspend(); }
+    else if (started) { if (music && fileOk) music.play().catch(() => {}); if (audioCtx && !fileOk) audioCtx.resume(); }
+  });
+  updateSoundUI();
+}
+
+/* ---------- UI HELPERS ---------- */
+function attachRipple(btn) {
+  btn.addEventListener("click", (e) => {
+    const rect = btn.getBoundingClientRect();
+    const r = document.createElement("span"); r.className = "ripple";
+    const size = Math.max(rect.width, rect.height);
+    r.style.width = size + "px"; r.style.height = size + "px";
+    r.style.left = ((e.clientX || rect.left + rect.width / 2) - rect.left - size / 2) + "px";
+    r.style.top = ((e.clientY || rect.top + rect.height / 2) - rect.top - size / 2) + "px";
+    btn.appendChild(r); setTimeout(() => r.remove(), 700);
+  });
+}
+function buildChips() {
+  const host = $("giftChips"); if (!host) return;
+  GIFTS.forEach((g) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip";
+    b.setAttribute("aria-pressed", String(g.e === selectedGift));
+    const e = document.createElement("span"); e.className = "ce"; e.textContent = g.e;
+    const l = document.createElement("span"); l.className = "cl"; l.textContent = g.l;
+    b.append(e, l);
+    b.addEventListener("click", () => {
+      selectedGift = g.e;
+      host.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", "false"));
+      b.setAttribute("aria-pressed", "true");
+    });
+    host.appendChild(b);
+  });
+}
+function updateCharCount() {
+  const ta = $("wishInput"), cc = $("charCount");
+  if (!ta || !cc) return;
+  const n = ta.value.length;
+  cc.textContent = n + " / 300";
+  cc.classList.toggle("near", n > 260);
+}
+function initReveal() {
+  const els = document.querySelectorAll(".reveal");
+  if (!("IntersectionObserver" in window) || reducedMotion) { els.forEach((el) => el.classList.add("in")); return; }
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); } });
+  }, { threshold: 0.12 });
+  els.forEach((el) => io.observe(el));
+}
+function initModal() {
+  const overlay = $("storageModal"), pre = $("rulesPre");
+  if (pre) pre.textContent = RULES;
+  let lastFocus = null;
+  const open = () => { if (!overlay) return; lastFocus = document.activeElement; overlay.classList.add("open"); document.body.style.overflow = "hidden"; const c = $("modalClose"); if (c) c.focus(); };
+  const close = () => { if (!overlay) return; overlay.classList.remove("open"); document.body.style.overflow = ""; if (lastFocus && lastFocus.focus) lastFocus.focus(); };
+  const bindOpen = (id) => { const el = $(id); if (el) el.addEventListener("click", open); };
+  bindOpen("storageBtn"); bindOpen("modeBadge");
+  const c = $("modalClose"); if (c) c.addEventListener("click", close);
+  if (overlay) overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  const cr = $("copyRulesBtn");
+  if (cr) cr.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(RULES); toast("firestore.rules copied — paste & publish in Firebase Console ☁️"); }
+    catch { const r = document.createRange(); if (pre) { r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } toast("Rules selected — press Ctrl/Cmd+C to copy."); }
+  });
+}
+
+/* ---------- FIREBASE BOOT (defensive) ---------- */
+const firebaseConfig = {
+  apiKey: "AIzaSyBqrm2xFMvraHtQ4rAacYZ1V843-jvpvr0",
+  authDomain: "new-year-wishes-c85b6.firebaseapp.com",
+  projectId: "new-year-wishes-c85b6",
+  storageBucket: "new-year-wishes-c85b6.firebasestorage.app",
+  messagingSenderId: "719143992134",
+  appId: "1:719143992134:web:a601aa0d51fb63d5e90347"
+};
+function withTimeout(promise, ms) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+}
+async function boot() {
+  try {
+    const base = "https://www.gstatic.com/firebasejs/10.14.1/";
+    const [appMod, authMod, fsMod] = await withTimeout(Promise.all([
+      import(base + "firebase-app.js"),
+      import(base + "firebase-auth.js"),
+      import(base + "firebase-firestore.js")
+    ]), 9000);
+    const app = appMod.initializeApp(firebaseConfig);
+    auth = authMod.getAuth(app);
+    db = fsMod.getFirestore(app);
+    fs = fsMod;
+    currentUser = await withTimeout(new Promise((resolve, reject) => {
+      const unsub = authMod.onAuthStateChanged(auth, (u) => { unsub(); resolve(u); }, reject);
+    }), 8000);
+    if (!currentUser) {
+      const cred = await withTimeout(authMod.signInAnonymously(auth), 8000);
+      currentUser = cred.user;
+    }
+    mode = "cloud"; setBadge("cloud", "Cloud sync");
+  } catch (err) {
+    console.warn("Firebase unavailable — keepsake mode.", err);
+    mode = "local"; setBadge("local", "This device");
+    if (!lsGet("nyw_offline_noted")) {
+      lsSet("nyw_offline_noted", "1");
+      setTimeout(() => toast("Offline keepsake mode — wishes stay on this device. See the storage guide ☁️"), 1400);
+    }
+  }
+  booted = true;
+  const cb = $("createBtn"); if (cb) cb.disabled = false;
+  await showTree();
+}
+
+/* ---------- EVENTS ---------- */
+function bind(id, fn) { const el = $(id); if (el) el.addEventListener("click", fn); }
+bind("createBtn", createTree);
+bind("sendBtn", sendWish);
+bind("shareTop", share);
+bind("shareHero", share);
+bind("plantTop", () => {
+  const card = $("createCard"); if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+  const inp = $("ownerInput"); if (inp && !inp.closest("[hidden]")) setTimeout(() => inp.focus(), 500);
+});
+bind("copyLinkBtn", async () => {
+  const li = $("linkInput"); if (!li) return;
+  try { await navigator.clipboard.writeText(li.value); toast("Link copied 💌"); }
+  catch { li.select(); toast("Press Ctrl/Cmd+C to copy the link."); }
+});
+bind("newTreeBtn", () => {
+  currentId = null;
+  const u = new URL(location.href); u.search = ""; u.hash = "";
+  history.replaceState({}, "", u.toString());
+  showTree();
+  const inp = $("ownerInput"); if (inp) inp.focus();
+});
+bind("returnLastBtn", () => {
+  const last = lsGet("nyw_current"); if (!last) return;
+  currentId = last; history.replaceState({}, "", treeUrl(last)); showTree();
+});
+const wishInput = $("wishInput"); if (wishInput) wishInput.addEventListener("input", updateCharCount);
+const ownerInput = $("ownerInput");
+if (ownerInput) ownerInput.addEventListener("keydown", (e) => { if (e.key === "Enter") createTree(); });
+document.querySelectorAll(".btn, .icon-btn").forEach(attachRipple);
+window.addEventListener("storage", (e) => {
+  if (e.key === LS_TREES && currentId && currentId.startsWith("local-")) {
+    const t = readLocalTrees()[currentId];
+    if (t && isOwner) renderWishes(t.messages || []);
+  }
+});
+
+/* ---------- INIT ---------- */
+spawnMotes();
+drawBlossoms();
+drawAmbient();
+decorate([], false);
+buildChips();
+updateCharCount();
+initReveal();
+initModal();
+initSound();
+tick();
+setInterval(tick, 1000);
+boot();
+</script>
+</body>
+</html>
